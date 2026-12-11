@@ -375,13 +375,55 @@ def patch_vllm_enforce_eager() -> bool:
         return False
 
 
+def patch_vllm_stop_strings(stop_strings: list[str] | None = None) -> bool:
+    """
+    Append run-level stop strings to every vLLM generation request.
+
+    Some models terminate their answer with structural tokens that are NOT
+    flagged special (e.g. Kimi-K3's XTML ``<|close|>``/``<|sep|>``, added but
+    non-special), so they survive ``skip_special_tokens=True`` decoding and
+    leak into the scored output text.  lighteval clears stop strings for
+    chat-template runs (``vllm_model.py:_greedy_until``), relying on EOS
+    alone; this patch re-appends our strings so vLLM halts at (and strips)
+    the first structural closer.
+
+    Returns True when the patch was applied.
+    """
+    if not stop_strings:
+        return False
+    try:
+        from lighteval.models.vllm.vllm_model import VLLMModel
+
+        original_generate = VLLMModel._generate
+
+        def patched_generate(self, inputs, max_new_tokens=None, stop_tokens=None, **kwargs):
+            merged = list(stop_tokens) if stop_tokens else []
+            for s in stop_strings:
+                if s not in merged:
+                    merged.append(s)
+            return original_generate(
+                self, inputs, max_new_tokens=max_new_tokens, stop_tokens=merged, **kwargs
+            )
+
+        VLLMModel._generate = patched_generate
+        print(f"Successfully patched VLLMModel._generate with stop strings: {stop_strings}")
+        return True
+    except Exception as e:
+        print(f"Warning: Failed to patch VLLMModel._generate with stop strings: {e}")
+        return False
+
+
 def setup_vllm_patches(
     *,
+    stop_strings: list[str] | None = None,
+    attention_config: dict | None = None,
     tokenizer_mode: str | None = None,
     kv_cache_dtype: str | None = None,
     block_size: int | None = None,
+    cpu_offload_gb: float | None = None,
     enforce_eager: bool = False,
     language_model_only: bool | None = None,
+    distributed_executor_backend: str | None = None,
 ) -> None:
     """
     Apply all vLLM/lighteval monkey patches in one call.
@@ -407,15 +449,41 @@ def setup_vllm_patches(
             default) leaves the argument unset so it is not passed to vLLM,
             matching vLLM's default and avoiding a ``TypeError`` on versions
             that do not accept the kwarg.
+        attention_config: Dict passed as vLLM's ``attention_config`` engine
+            argument. Needed for models whose KV-cache dtype requires
+            specific attention settings (e.g. Kimi-K3 fp8 KV cache requires
+            ``{"use_prefill_query_quantization": True}``). ``None`` (the
+            default) leaves the argument unset.
+        distributed_executor_backend: Executor backend for vLLM (e.g. ``ray``,
+            ``mp``). Pass ``ray`` together with a pre-started multi-node Ray
+            cluster to shard ``tensor_parallel_size`` across nodes. ``None``
+            (the default) leaves vLLM on its own heuristic, which is correct
+            for all single-node runs.
+        cpu_offload_gb: GiB of weights per GPU to keep in pinned host RAM
+            via vLLM's UVA offloading (``LLM(cpu_offload_gb=...)``).  Used
+            for models whose per-rank weight shards fit a GPU only
+            marginally (e.g. Inkling, whose layer-richest rank needs ~139.5
+            of 139.8 GiB, so any run-to-run overhead tips it into OOM during
+            ``create_weights``); offloading a few GiB to host RAM gives
+            deterministic headroom.  ``None`` (the default) leaves the
+            argument unset so all weights stay on the GPU.
+        stop_strings: Extra stop strings appended to every generation
+            request.  Used for models whose structural channel-closers are
+            not special tokens (Kimi-K3: ``<|close|>``) so they are not
+            stripped by ``skip_special_tokens`` decoding.
     """
     patch_vllm_model_tokenizer(tokenizer_mode=tokenizer_mode)
     patch_generation_parameters_skip_special_tokens()
+    patch_vllm_stop_strings(stop_strings=stop_strings)
     # Apply the extra-kwargs wrapper first so that the enforce_eager wrapper
     # sits on top of it and can override the hardcoded ``enforce_eager=True``
     # before kwargs reach vLLM's LLM constructor.
     patch_vllm_llm_kwargs(
+        attention_config=attention_config,
         kv_cache_dtype=kv_cache_dtype,
         block_size=block_size,
         language_model_only=language_model_only,
+        distributed_executor_backend=distributed_executor_backend,
+        cpu_offload_gb=cpu_offload_gb,
     )
     patch_vllm_enforce_eager()
