@@ -11,7 +11,7 @@ set -euo pipefail
 SCRIPT_DIR=$(dirname "$(realpath "$0")")
 source "$SCRIPT_DIR/container-env.sh"
 
-CHOME="${APPHOME:-/mnt/data/home/$USER/apphome}"
+CHOME="${APPHOME:-$HOME/apphome}"
 echo "Using CHOME=$CHOME"
 
 "$CONTAINER_CMD" shell --nv \

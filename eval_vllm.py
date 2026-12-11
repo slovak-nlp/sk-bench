@@ -1,5 +1,6 @@
 # https://huggingface.co/docs/lighteval/en/using-the-python-api
 import argparse
+import json
 import os
 
 from lighteval.logging.evaluation_tracker import EvaluationTracker
@@ -24,6 +25,15 @@ def parse_arguments():
         type=int,
         default=1,
         help="Number of GPUs to use for tensor parallelism. Default 1",
+    )
+    parser.add_argument(
+        "--pipeline-parallel-size",
+        type=int,
+        default=1,
+        help="Number of GPUs to use for pipeline parallelism. Default 1. "
+        "Combine with --tensor-parallel-size for multi-node tensor parallelism "
+        "when TP is capped by the model architecture (e.g. Inkling's sconv/SWA "
+        "cache asserts tp_size <= num_kv_heads).",
     )
     parser.add_argument(
         "--gpu-memory-utilization",
@@ -164,17 +174,57 @@ def parse_arguments():
         "multimodal processor. Useful for Qwen3.5 and similar VL models used "
         "for text-only inference. Not passed to vLLM unless explicitly set.",
     )
+    parser.add_argument(
+        "--distributed-executor-backend",
+        type=str,
+        default=None,
+        choices=["ray", "mp", "uni", "external_launcher"],
+        help="vLLM distributed executor backend. Use 'ray' together with a "
+        "pre-started multi-node Ray cluster to shard tensor parallelism "
+        "across nodes (e.g. 2 nodes × 8 GPUs → --tensor-parallel-size 16 "
+        "--distributed-executor-backend ray). Leave unset for single-node runs.",
+    )
+    parser.add_argument(
+        "--cpu-offload-gb",
+        type=float,
+        default=None,
+        help="GiB of weights per GPU to keep in pinned host RAM via vLLM's "
+        "UVA offloading. Use for models whose per-rank weight shards fit a "
+        "GPU only marginally, so run-to-run overhead cannot OOM the weight "
+        "load. Leave unset to keep all weights on the GPU.",
+    )
+    parser.add_argument(
+        "--stop-strings",
+        type=str,
+        default=None,
+        help="Comma-separated stop strings appended to every generation request "
+        "(vLLM stops and strips them). Use for models whose structural "
+        "channel-closers are not special tokens, e.g. Kimi-K3's <|close|>.",
+    )
+    parser.add_argument(
+        "--attention-config",
+        type=str,
+        default=None,
+        help="JSON string passed as vLLM's attention_config engine arg. Needed "
+        "for models whose KV-cache dtype requires specific attention settings, "
+        "e.g. Kimi-K3 fp8 KV cache requires "
+        "'{\"use_prefill_query_quantization\": true}'.",
+    )
     return parser.parse_args()
 
 
 def main():
     args = parse_arguments()
     setup_vllm_patches(
+        attention_config=json.loads(args.attention_config) if args.attention_config else None,
         tokenizer_mode=args.tokenizer_mode,
         kv_cache_dtype=args.kv_cache_dtype,
         block_size=args.block_size,
         enforce_eager=args.enforce_eager,
         language_model_only=args.language_model_only,
+        distributed_executor_backend=args.distributed_executor_backend,
+        cpu_offload_gb=args.cpu_offload_gb,
+        stop_strings=args.stop_strings.split(",") if args.stop_strings else None,
     )
     patch_prompt_manager_chat_template()
     all_tasks_list = TASK_REGISTRY.list_tasks()
@@ -222,6 +272,7 @@ def main():
         model_name=args.model_name,
         dtype=args.dtype,
         tensor_parallel_size=args.tensor_parallel_size,
+        pipeline_parallel_size=args.pipeline_parallel_size,
         gpu_memory_utilization=args.gpu_memory_utilization,
         trust_remote_code=args.trust_remote_code,
         generation_parameters=generation_params,

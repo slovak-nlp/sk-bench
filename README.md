@@ -27,7 +27,7 @@ Its organising principle is a **paired provenance contrast**: wherever possible 
 
 ## 🛠️ Quick Start
 
-**Requirements:** Python ≥ 3.10, [`uv`](https://docs.astral.sh/uv/). A CUDA GPU is needed for local vLLM runs.
+**Requirements:** Python 3.13, [`uv`](https://docs.astral.sh/uv/). A CUDA GPU (CUDA 13 driver) is needed for local vLLM runs.
 
 ```bash
 git clone https://github.com/slovak-nlp/sk-bench.git
@@ -65,6 +65,18 @@ uv run python eval_vllm.py \
 
 Swap `--model-name` for any open-source model and `--tasks-file` for your task list to run a different model.
 
+Additional vLLM options for large or unusual models (`uv run python eval_vllm.py --help` for all):
+
+| Option | Purpose |
+|---|---|
+| `--pipeline-parallel-size N` | Pipeline parallelism; combine with `--tensor-parallel-size` when TP is capped by the architecture |
+| `--distributed-executor-backend ray` | Shard across nodes of a pre-started Ray cluster (see [`container/run-eval-multinode.sh`](container/run-eval-multinode.sh)) |
+| `--cpu-offload-gb G` | Keep `G` GiB of weights per GPU in host RAM when shards barely fit |
+| `--stop-strings a,b` | Extra stop strings for models whose structural closers are not special tokens |
+| `--attention-config JSON` | vLLM `attention_config`, e.g. `'{"use_prefill_query_quantization": true}'` |
+
+For models evaluated with Hugging Face transformers instead of vLLM, use `eval_hf.py` (or `container/run-hf-eval.sh` in the container).
+
 ### 🔵 API Models (LiteLLM)
 
 ```bash
@@ -77,7 +89,7 @@ uv run python eval_litellm.py \
 
 ### 🟠 HPC / SLURM
 
-For running on the Perun or Devana clusters, see [`container/slurm/README.md`](container/slurm/README.md).
+For running on a SLURM cluster (example scripts for Perun and Devana), see [`container/slurm/README.md`](container/slurm/README.md).
 
 ---
 
@@ -118,6 +130,15 @@ Tasks come from [`slovak-nlp/sklep`](https://huggingface.co/datasets/slovak-nlp/
 ## 📊 Output
 
 Results are written to `outputs/` by default (override with `--output-dir`). Pass `--save-details` to also save per-sample results under `outputs/details/<model>/` for later re-scoring and re-analysis.
+
+To aggregate scores and compute token-usage statistics per model (overall and split by English vs Slovak prompt language), run from the repository root (requires `--save-details` runs):
+
+```bash
+python scripts/generate_final_results.py outputs/results outputs/aggregated
+python scripts/generate_language_tokens.py outputs
+```
+
+Each writes one `<ORG>__<MODEL>.json` per model, into `outputs/aggregated/` and `outputs/language_token_statistics/`. `generate_language_tokens.py` accepts several comma-separated roots (e.g. `outputs,thinking`) when a model's runs are spread across output directories; output tokens include any reasoning tokens.
 
 ## ⚙️ Environment Variables
 

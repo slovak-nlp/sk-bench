@@ -15,7 +15,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 #source ~/.local/bin/env
 
 echo "VIRTUAL_ENV=$VIRTUAL_ENV"
-uv venv "$VIRTUAL_ENV" --python 3.12.3
+uv venv "$VIRTUAL_ENV" --python 3.13
 source "$VIRTUAL_ENV/bin/activate"
 
 uv sync --active

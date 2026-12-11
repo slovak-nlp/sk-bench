@@ -7,12 +7,15 @@ Scripts for building and running the sk-bench evaluation environment inside a co
 ```
 container/
 ├── container-env.sh                 # Shared runtime detection (sourced by other scripts)
-├── mycontainer.def                  # Container definition (CUDA 12.8.1 + Ubuntu 24.04)
+├── mycontainer.def                  # Container definition (CUDA 13.0.1 + Ubuntu 24.04)
 ├── build.sh                         # Build the container image
 ├── shell.sh                         # Open an interactive shell inside the container
 ├── install-vllm.sh                  # Install Python dependencies inside the container
 ├── run-eval.sh                      # Run evaluation inside the container
 ├── eval_entry.sh                    # Evaluation entry point (called inside the container)
+├── run-eval-multinode.sh            # Multi-node vLLM evaluation over a Ray cluster (SLURM)
+├── run-hf-eval.sh                   # Run HF/transformers evaluation inside the container
+├── eval_hf_entry.sh                 # HF evaluation entry point (called inside the container)
 ├── rerun.sh                         # Re-run evaluation from saved detail files
 └── slurm/
     ├── README.md                    # How to submit evaluation jobs on HPC
@@ -88,6 +91,29 @@ The script:
 
 See [`slurm/README.md`](slurm/README.md) for how to submit evaluation jobs on the Perun and Devana clusters (edit the script's model/arguments, then `sbatch`).
 
+### Multi-node (SLURM + Ray)
+
+For models too large for one node, request several nodes and launch [`run-eval-multinode.sh`](run-eval-multinode.sh) on each of them. It starts a Ray head on the first node, joins the others as workers, waits until all GPUs are registered, then runs `run-eval.sh` on the head with `--distributed-executor-backend ray`:
+
+```bash
+#SBATCH --nodes=2
+#SBATCH --ntasks-per-node=1
+#SBATCH --gres=gpu:8
+
+HEAD_NODE=$(scontrol show hostnames "$SLURM_JOB_NODELIST" | head -n1)
+HEAD_IP=$(srun --nodes=1 --ntasks=1 -w "$HEAD_NODE" hostname -i | awk '{print $1}')
+srun --cpu-bind=none bash container/run-eval-multinode.sh <model-name> "$HEAD_IP" \
+    --tensor-parallel-size 16 --tasks-file all_tasks.txt
+```
+
+### HF/transformers models
+
+```bash
+bash container/run-hf-eval.sh <model-name> [additional-args]
+```
+
+Runs `eval_hf.py` instead of `eval_vllm.py`, with the CUDA 13 libraries from the venv on `LD_LIBRARY_PATH`.
+
 ## Interactive Shells
 
 ```bash
@@ -108,7 +134,7 @@ APPHOME=/scratch/myuser/apphome bash container/run-eval.sh Qwen/Qwen3-0.6B
 ## Script Reference
 
 ### [`build.sh`](build.sh)
-Builds the container image from [`mycontainer.def`](mycontainer.def) into `~/apphome/cuda.sif`. Uses Docker bootstrap with NVIDIA CUDA 12.8.1 + cuDNN on Ubuntu 24.04.
+Builds the container image from [`mycontainer.def`](mycontainer.def) into `~/apphome/cuda.sif`. Uses Docker bootstrap with NVIDIA CUDA 13.0.1 + cuDNN on Ubuntu 24.04.
 
 ### [`shell.sh`](shell.sh)
 Opens an interactive container shell with GPU access and the virtual environment on `PATH`. Must be run from the **repository root**.
@@ -121,7 +147,13 @@ Runs evaluation inside the container with GPU access. Usage:
 ```bash
 bash container/run-eval.sh <model-name> [additional-args]
 ```
-Must be run from the **repository root**. Binds the repository to `/home/sk-bench` inside the container.
+Must be run from the **repository root**. Binds the repository to `/home/sk-bench` inside the container. Forwards `HF_TOKEN`, `RAY_ADDRESS`, `VLLM_HOST_IP`, `RAY_ENABLE_UV_RUN_RUNTIME_ENV`, `VLLM_USE_DEEP_GEMM`, `VLLM_MOE_USE_DEEP_GEMM` and `TRITON_CACHE_DIR` into the container when set.
+
+### [`run-eval-multinode.sh`](run-eval-multinode.sh)
+Multi-node evaluation: forms a Ray cluster across all nodes of the SLURM job and runs `run-eval.sh` on the head node. Usage: `run-eval-multinode.sh <model-name> <ray-head-ip> [additional-args]`.
+
+### [`run-hf-eval.sh`](run-hf-eval.sh) / [`eval_hf_entry.sh`](eval_hf_entry.sh)
+Same as `run-eval.sh` / `eval_entry.sh`, but for `eval_hf.py` (Hugging Face transformers backend).
 
 ### [`eval_entry.sh`](eval_entry.sh)
 Entry point executed **inside** the container. Activates the virtual environment and runs `eval_vllm.py` with W&B logging enabled (offline mode). Not called directly — invoked by `run-eval.sh`.
