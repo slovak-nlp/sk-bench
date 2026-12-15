@@ -32,7 +32,7 @@ def patch_file(path: Path) -> bool:
 
     original = path.read_text(encoding="utf-8")
 
-    old_block = '''                # only warn if its not explicitly passed
+    old_block = '''                # only warn if it's not explicitly passed
                 if fix_mistral_regex is None and not getattr(tokenizer, "fix_mistral_regex", False):
                     setattr(tokenizer, "fix_mistral_regex", False)
                     logger.warning(

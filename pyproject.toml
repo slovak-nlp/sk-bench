@@ -8,7 +8,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "lighteval[multilingual,vllm]>=0.13.0",
     "pip>=25.3",
-    "transformers==5.12.1",
+    "transformers==5.16.1",
     "pyyaml>=6.0.3",
     "more-itertools>=10.8.0",
     "immutabledict>=4.3.1",
@@ -17,12 +17,12 @@ dependencies = [
     "wandb>=0.26.1",
     "hf>=1.1.0",
     "pre-commit>=4.5.1",
-    "vllm==0.28.0",
-    "torch==2.13.0",
+    "vllm==0.33.0",
+    "torch==2.14.0",
 ]
 
 [project.optional-dependencies]
-vllm = ["vllm==0.28.0", "torch==2.13.0"]
+vllm = ["vllm==0.33.0", "torch==2.14.0"]
 
 [dependency-groups]
 dev = [
@@ -81,7 +81,7 @@ extra-build-dependencies = { deep-gemm = ["torch"] }
 
 [tool.uv.sources]
 lighteval = { git = "https://github.com/huggingface/lighteval.git", rev = "10b9104eb16778b174e9e240140974a039018981" }
-deep-gemm = { git = "https://github.com/deepseek-ai/DeepGEMM.git", rev = "v2.1.1.post3" }
+deep-gemm = { git = "https://github.com/deepseek-ai/DeepGEMM.git", rev = "559d79fb6994a58b8a15b4b93bf13ccc16edf247" }
 # No default-groups: uv sync will only install core dependencies.
 
 [[tool.mypy.overrides]]
@@ -95,7 +95,7 @@ biologia = "biologia"
 
 [[tool.uv.dependency-metadata]]
 name = "deep-gemm"
-version = "2.1.1.post3"
+version = "2.6.1"
 requires-dist = []
 
 # vllm >= 0.28.0 ships CUDA 13 wheels on PyPI directly (no cu128 build

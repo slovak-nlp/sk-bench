@@ -179,3 +179,5 @@ results_job*/*
 thinking/*
 .activate_scratch
 papers/
+*.jinja
+language_token_statistics/*
